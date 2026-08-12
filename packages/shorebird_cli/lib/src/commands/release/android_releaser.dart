@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:mason_logger/mason_logger.dart';
+import 'package:path/path.dart' as p;
 import 'package:shorebird_cli/src/artifact_builder/artifact_builder.dart';
 import 'package:shorebird_cli/src/code_push_client_wrapper.dart';
 import 'package:shorebird_cli/src/commands/release/release.dart';
@@ -92,8 +93,40 @@ Please comment and upvote ${link(uri: Uri.parse('https://github.com/shorebirdtec
     await assertObfuscationIsSupported();
   }
 
+  /// Set when the bundle did not come from this project's build directory —
+  /// i.e. when `--from-artifact` supplied one built elsewhere.
+  File? _prebuiltAab;
+
+  /// The app bundle backing this release, whether Shorebird built it or it was
+  /// supplied via `--from-artifact`.
+  File get _aab =>
+      _prebuiltAab ??
+      shorebirdAndroidArtifacts.findAab(project: projectRoot, flavor: flavor);
+
+  @override
+  Future<FileSystemEntity> resolvePrebuiltArtifact() async {
+    final path = fromArtifactPath!;
+    final file = File(path);
+    if (!file.existsSync()) {
+      logger.err('No .aab found at $path');
+      throw ProcessExit(ExitCode.usage.code);
+    }
+    if (p.extension(path) != '.aab') {
+      logger.err('Expected an .aab file but got $path');
+      throw ProcessExit(ExitCode.usage.code);
+    }
+    return file;
+  }
+
   @override
   Future<FileSystemEntity> buildReleaseArtifacts() async {
+    if (isFromPrebuiltArtifact) {
+      final aab = await resolvePrebuiltArtifact() as File;
+      _prebuiltAab = aab;
+      logger.info('Releasing existing app bundle at ${aab.path}');
+      return aab;
+    }
+
     final base64PublicKey = await getEncodedPublicKey();
     final buildArgs = [...argResults.forwardedArgs];
     addSplitDebugInfoDefault(buildArgs);
@@ -148,10 +181,7 @@ Please comment and upvote ${link(uri: Uri.parse('https://github.com/shorebirdtec
     required String appId,
     required Release release,
   }) async {
-    final aabFile = shorebirdAndroidArtifacts.findAab(
-      project: projectRoot,
-      flavor: flavor,
-    );
+    final aabFile = _aab;
     await codePushClientWrapper.createAndroidReleaseArtifacts(
       appId: appId,
       releaseId: release.id,
@@ -172,10 +202,7 @@ Please comment and upvote ${link(uri: Uri.parse('https://github.com/shorebirdtec
 
   @override
   String get postReleaseInstructions {
-    final aabFile = shorebirdAndroidArtifacts.findAab(
-      project: projectRoot,
-      flavor: flavor,
-    );
+    final aabFile = _aab;
 
     final String? apkText;
     if (generateApk) {

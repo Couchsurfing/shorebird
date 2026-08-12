@@ -393,6 +393,127 @@ $body
       });
     });
 
+    group('when --from-artifact is passed', () {
+      const prebuiltAppId = 'appId';
+      final prebuiltRelease = Release(
+        id: 42,
+        appId: prebuiltAppId,
+        version: '1.0.0',
+        flutterRevision: 'deadbeef',
+        flutterVersion: '3.22.0',
+        displayName: '1.2.3+1',
+        platformStatuses: const {},
+        createdAt: DateTime(2023),
+        updatedAt: DateTime(2023),
+      );
+
+      late Directory prebuiltXcarchive;
+
+      setUp(() {
+        prebuiltXcarchive = Directory(
+          p.join(
+            Directory.systemTemp.createTempSync().path,
+            'Runner.xcarchive',
+          ),
+        )..createSync(recursive: true);
+        when(() => argResults['codesign']).thenReturn(true);
+        when(
+          () => shorebirdEnv.getShorebirdProjectRoot(),
+        ).thenReturn(projectRoot);
+        when(
+          () => artifactManager.getIosAppDirectory(
+            xcarchiveDirectory: any(named: 'xcarchiveDirectory'),
+          ),
+        ).thenReturn(Directory.systemTemp.createTempSync());
+        when(
+          () => artifactManager.getReleaseSupplementDirectory(
+            platformSubdir: any(named: 'platformSubdir'),
+            create: any(named: 'create'),
+          ),
+        ).thenReturn(null);
+        when(
+          () => codePushClientWrapper.createIosReleaseArtifacts(
+            appId: any(named: 'appId'),
+            releaseId: any(named: 'releaseId'),
+            xcarchivePath: any(named: 'xcarchivePath'),
+            runnerPath: any(named: 'runnerPath'),
+            isCodesigned: any(named: 'isCodesigned'),
+            podfileLockHash: any(named: 'podfileLockHash'),
+          ),
+        ).thenAnswer((_) async {});
+      });
+
+      void stubFromArtifact(String path) {
+        when(
+          () => argResults[CommonArguments.fromArtifactArg.name],
+        ).thenReturn(path);
+      }
+
+      test('returns the archive without building', () async {
+        stubFromArtifact(prebuiltXcarchive.path);
+
+        final result = await runWithOverrides(
+          iosReleaser.buildReleaseArtifacts,
+        );
+
+        expect(result.path, equals(prebuiltXcarchive.path));
+        verifyNever(
+          () => artifactBuilder.buildIpa(
+            codesign: any(named: 'codesign'),
+            flavor: any(named: 'flavor'),
+            target: any(named: 'target'),
+            args: any(named: 'args'),
+          ),
+        );
+      });
+
+      test('uploads the supplied archive, not one found in build/', () async {
+        stubFromArtifact(prebuiltXcarchive.path);
+        await runWithOverrides(iosReleaser.buildReleaseArtifacts);
+        await runWithOverrides(
+          () => iosReleaser.uploadReleaseArtifacts(
+            release: prebuiltRelease,
+            appId: prebuiltAppId,
+          ),
+        );
+
+        verify(
+          () => codePushClientWrapper.createIosReleaseArtifacts(
+            appId: prebuiltAppId,
+            releaseId: prebuiltRelease.id,
+            xcarchivePath: prebuiltXcarchive.path,
+            runnerPath: any(named: 'runnerPath'),
+            isCodesigned: any(named: 'isCodesigned'),
+            podfileLockHash: any(named: 'podfileLockHash'),
+          ),
+        ).called(1);
+      });
+
+      test('exits with usage error when the path does not exist', () async {
+        stubFromArtifact(p.join(prebuiltXcarchive.path, 'nope.xcarchive'));
+
+        await expectLater(
+          () => runWithOverrides(iosReleaser.buildReleaseArtifacts),
+          exitsWithCode(ExitCode.usage),
+        );
+      });
+
+      test(
+        'exits with usage error when the path is not an xcarchive',
+        () async {
+          final notAnArchive = Directory(
+            p.join(Directory.systemTemp.createTempSync().path, 'Runner.app'),
+          )..createSync(recursive: true);
+          stubFromArtifact(notAnArchive.path);
+
+          await expectLater(
+            () => runWithOverrides(iosReleaser.buildReleaseArtifacts),
+            exitsWithCode(ExitCode.usage),
+          );
+        },
+      );
+    });
+
     group('buildReleaseArtifacts', () {
       const flutterVersionAndRevision = '3.10.6 (83305b5088)';
       const base64PublicKey = 'base64PublicKey';
