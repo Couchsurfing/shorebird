@@ -67,6 +67,15 @@ class PatchCommand extends ShorebirdCommand {
         help: CommonArguments.buildNumberArg.description,
         defaultsTo: CommonArguments.buildNumberArg.defaultValue,
       )
+      ..addMultiOption(
+        targetPlatformOptionName,
+        help: '''
+The target platform(s) for which the patch is compiled. (Android only)
+Restricting this to the architectures the release was built for avoids
+compiling architectures that will be discarded.''',
+        defaultsTo: Arch.values.map((arch) => arch.targetPlatformCliArg),
+        allowed: Arch.values.map((arch) => arch.targetPlatformCliArg),
+      )
       ..addOption(
         'target',
         abbr: 't',

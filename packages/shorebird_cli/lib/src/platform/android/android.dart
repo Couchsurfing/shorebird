@@ -1,3 +1,4 @@
+import 'package:args/args.dart';
 import 'package:collection/collection.dart';
 import 'package:shorebird_cli/src/engine_config.dart';
 import 'package:shorebird_cli/src/platform/platform.dart';
@@ -65,4 +66,36 @@ extension AndroidArch on Arch {
 extension TargetPlatformArgs on Iterable<Arch> {
   /// The value to pass to the --target-platforms flag.
   String get targetPlatformArg => map((e) => e.targetPlatformCliArg).join(',');
+}
+
+/// The name of the option used to restrict the architectures a build targets.
+const targetPlatformOptionName = 'target-platform';
+
+/// Extensions for reading Android build options from parsed arguments.
+extension AndroidArchArgResults on ArgResults {
+  /// The architectures selected by `--target-platform`.
+  ///
+  /// Falls back to every available architecture when the option is absent.
+  Set<Arch> get androidArchitectures {
+    final platforms = this[targetPlatformOptionName] as List<String>?;
+    if (platforms == null || platforms.isEmpty) {
+      return AndroidArch.availableAndroidArchs.toSet();
+    }
+
+    return platforms.map((platform) {
+      final arch = AndroidArch.availableAndroidArchs.firstWhereOrNull(
+        (arch) => arch.targetPlatformCliArg == platform,
+      );
+      if (arch == null) {
+        final availablePlatforms = AndroidArch.availableAndroidArchs
+            .map((a) => a.targetPlatformCliArg)
+            .join(', ');
+        throw Exception(
+          'Unknown target platform: $platform. '
+          'Available platforms: $availablePlatforms',
+        );
+      }
+      return arch;
+    }).toSet();
+  }
 }
