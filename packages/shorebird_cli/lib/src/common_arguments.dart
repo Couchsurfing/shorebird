@@ -146,6 +146,16 @@ Command that reads data from stdin and outputs a base64 signature to stdout.
     description: 'The version of the release (e.g. "1.0.0+1").',
   );
 
+  /// Releases an artifact that was built outside of Shorebird.
+  static const fromArtifactArg = ArgumentDescriber(
+    name: 'from-artifact',
+    description: '''
+Create the release from an already-built artifact instead of building one.
+Accepts a .xcarchive directory (ios) or an .aab file (android).
+The release version is read from the artifact, so it must already carry the
+version you intend to ship.''',
+  );
+
   /// Help text for release version arguments in patch commands, where the
   /// version identifies which release the patch belongs to.
   static const patchReleaseVersionDescription =

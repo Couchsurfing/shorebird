@@ -144,6 +144,10 @@ of the iOS app that is using this module. (aar and ios-framework only)''',
         allowed: Arch.values.map((arch) => arch.targetPlatformCliArg),
       )
       ..addOption(
+        CommonArguments.fromArtifactArg.name,
+        help: CommonArguments.fromArtifactArg.description,
+      )
+      ..addOption(
         CommonArguments.publicKeyArg.name,
         help: CommonArguments.publicKeyArg.description,
       )

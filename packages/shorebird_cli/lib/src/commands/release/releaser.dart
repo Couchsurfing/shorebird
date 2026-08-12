@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 import 'package:shorebird_cli/src/artifact_manager.dart';
 import 'package:shorebird_cli/src/code_push_client_wrapper.dart';
+import 'package:shorebird_cli/src/common_arguments.dart';
 import 'package:shorebird_cli/src/extensions/arg_results.dart';
 import 'package:shorebird_cli/src/flutter_version_constraints.dart';
 import 'package:shorebird_cli/src/logging/logging.dart';
@@ -63,6 +64,25 @@ abstract class Releaser {
   /// Builds the release artifacts for the given platform. Returns the "primary"
   /// artifact for the platform (e.g. the AAB for Android, the IPA for iOS).
   Future<FileSystemEntity> buildReleaseArtifacts();
+
+  /// Path to an already-built artifact to release, when `--from-artifact` was
+  /// passed instead of letting Shorebird drive the build.
+  String? get fromArtifactPath =>
+      argResults[CommonArguments.fromArtifactArg.name] as String?;
+
+  /// Whether this release is being created from an artifact built elsewhere.
+  bool get isFromPrebuiltArtifact => fromArtifactPath != null;
+
+  /// Validates [fromArtifactPath] and returns the artifact it points at.
+  ///
+  /// Platforms that support `--from-artifact` override this; the rest inherit
+  /// a usage error.
+  Future<FileSystemEntity> resolvePrebuiltArtifact() async {
+    logger.err(
+      '''--${CommonArguments.fromArtifactArg.name} is not supported for ${releaseType.cliName} releases.''',
+    );
+    throw ProcessExit(ExitCode.usage.code);
+  }
 
   /// Uploads the release artifacts to the CodePush server.
   Future<void> uploadReleaseArtifacts({

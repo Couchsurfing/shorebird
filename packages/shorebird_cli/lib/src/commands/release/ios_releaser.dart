@@ -70,8 +70,44 @@ class IosReleaser extends Releaser with AppleReleaserMixin {
   @override
   Version? get minimumFlutterVersion => minimumSupportedIosFlutterVersion;
 
+  /// Set when the archive did not come from `build/ios/archive` — i.e. when
+  /// `--from-artifact` supplied one built elsewhere.
+  Directory? _prebuiltXcarchive;
+
+  /// The archive backing this release, whether Shorebird built it or it was
+  /// supplied via `--from-artifact`.
+  Directory get _xcarchive =>
+      _prebuiltXcarchive ?? artifactManager.getXcarchiveDirectory()!;
+
+  @override
+  Future<FileSystemEntity> resolvePrebuiltArtifact() async {
+    final path = fromArtifactPath!;
+    final directory = Directory(path);
+    if (!directory.existsSync()) {
+      logger.err('No .xcarchive found at $path');
+      throw ProcessExit(ExitCode.usage.code);
+    }
+    if (p.extension(path) != '.xcarchive') {
+      logger.err('Expected a .xcarchive directory but got $path');
+      throw ProcessExit(ExitCode.usage.code);
+    }
+    if (artifactManager.getIosAppDirectory(xcarchiveDirectory: directory) ==
+        null) {
+      logger.err('Unable to find .app directory in $path');
+      throw ProcessExit(ExitCode.usage.code);
+    }
+    return directory;
+  }
+
   @override
   Future<FileSystemEntity> buildReleaseArtifacts() async {
+    if (isFromPrebuiltArtifact) {
+      final xcarchive = await resolvePrebuiltArtifact() as Directory;
+      _prebuiltXcarchive = xcarchive;
+      logger.info('Releasing existing archive at ${xcarchive.path}');
+      return xcarchive;
+    }
+
     if (!codesign) {
       logger
         ..info(
@@ -173,7 +209,7 @@ If you do not need a signed IPA (for example, you will sign the .xcarchive in Xc
     required Release release,
     required String appId,
   }) async {
-    final xcarchiveDirectory = artifactManager.getXcarchiveDirectory()!;
+    final xcarchiveDirectory = _xcarchive;
     await codePushClientWrapper.createIosReleaseArtifacts(
       appId: appId,
       releaseId: release.id,
@@ -190,9 +226,7 @@ If you do not need a signed IPA (for example, you will sign the .xcarchive in Xc
 
   @override
   String get postReleaseInstructions {
-    final relativeArchivePath = p.relative(
-      artifactManager.getXcarchiveDirectory()!.path,
-    );
+    final relativeArchivePath = p.relative(_xcarchive.path);
     if (codesign) {
       const ipaSearchString = 'build/ios/ipa/*.ipa';
       return '''

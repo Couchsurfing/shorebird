@@ -425,6 +425,121 @@ To change the version of this release, change your app's version in your pubspec
       });
     });
 
+    group('when --from-artifact is passed', () {
+      const prebuiltAppId = 'appId';
+      final prebuiltRelease = Release(
+        id: 42,
+        appId: prebuiltAppId,
+        version: '1.0.0',
+        flutterRevision: 'deadbeef',
+        flutterVersion: '3.22.0',
+        displayName: '1.2.3+1',
+        platformStatuses: const {},
+        createdAt: DateTime(2023),
+        updatedAt: DateTime(2023),
+      );
+
+      late File prebuiltAab;
+
+      setUp(() {
+        prebuiltAab = File(
+          p.join(
+            Directory.systemTemp.createTempSync().path,
+            'app-release.aab',
+          ),
+        )..createSync(recursive: true);
+        when(
+          () => shorebirdEnv.getShorebirdProjectRoot(),
+        ).thenReturn(projectRoot);
+        when(
+          () => codePushClientWrapper.createAndroidReleaseArtifacts(
+            appId: any(named: 'appId'),
+            releaseId: any(named: 'releaseId'),
+            projectRoot: any(named: 'projectRoot'),
+            aabPath: any(named: 'aabPath'),
+            platform: any(named: 'platform'),
+            architectures: any(named: 'architectures'),
+            flavor: any(named: 'flavor'),
+          ),
+        ).thenAnswer((_) async {});
+        when(
+          () => artifactManager.getReleaseSupplementDirectory(
+            platformSubdir: any(named: 'platformSubdir'),
+            create: any(named: 'create'),
+          ),
+        ).thenReturn(null);
+      });
+
+      void stubFromArtifact(String path) {
+        when(
+          () => argResults[CommonArguments.fromArtifactArg.name],
+        ).thenReturn(path);
+      }
+
+      test('returns the bundle without building', () async {
+        stubFromArtifact(prebuiltAab.path);
+
+        final result = await runWithOverrides(
+          androidReleaser.buildReleaseArtifacts,
+        );
+
+        expect(result.path, equals(prebuiltAab.path));
+        verifyNever(
+          () => artifactBuilder.buildAppBundle(
+            flavor: any(named: 'flavor'),
+            target: any(named: 'target'),
+            targetPlatforms: any(named: 'targetPlatforms'),
+            args: any(named: 'args'),
+            base64PublicKey: any(named: 'base64PublicKey'),
+          ),
+        );
+      });
+
+      test('uploads the supplied bundle, not one found in build/', () async {
+        stubFromArtifact(prebuiltAab.path);
+        await runWithOverrides(androidReleaser.buildReleaseArtifacts);
+        await runWithOverrides(
+          () => androidReleaser.uploadReleaseArtifacts(
+            appId: prebuiltAppId,
+            release: prebuiltRelease,
+          ),
+        );
+
+        verify(
+          () => codePushClientWrapper.createAndroidReleaseArtifacts(
+            appId: prebuiltAppId,
+            releaseId: prebuiltRelease.id,
+            projectRoot: any(named: 'projectRoot'),
+            aabPath: prebuiltAab.path,
+            platform: any(named: 'platform'),
+            architectures: any(named: 'architectures'),
+            flavor: any(named: 'flavor'),
+          ),
+        ).called(1);
+      });
+
+      test('exits with usage error when the path does not exist', () async {
+        stubFromArtifact(p.join(prebuiltAab.parent.path, 'missing.aab'));
+
+        await expectLater(
+          () => runWithOverrides(androidReleaser.buildReleaseArtifacts),
+          exitsWithCode(ExitCode.usage),
+        );
+      });
+
+      test('exits with usage error when the path is not an aab', () async {
+        final notABundle = File(
+          p.join(Directory.systemTemp.createTempSync().path, 'app.apk'),
+        )..createSync(recursive: true);
+        stubFromArtifact(notABundle.path);
+
+        await expectLater(
+          () => runWithOverrides(androidReleaser.buildReleaseArtifacts),
+          exitsWithCode(ExitCode.usage),
+        );
+      });
+    });
+
     group('buildReleaseArtifacts', () {
       late File aabFile;
 
