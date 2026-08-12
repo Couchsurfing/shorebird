@@ -1400,15 +1400,33 @@ Reason: Exited with code 70.'''),
 
       group('when .dart_tool directory exists', () {
         late File foo;
+        late File staleAppDill;
         setUp(() {
           foo = File(p.join(projectRoot.path, '.dart_tool', 'foo.txt'))
             ..createSync(recursive: true);
+          staleAppDill = File(
+            p.join(
+              projectRoot.path,
+              '.dart_tool',
+              'flutter_build',
+              'deadbeef',
+              'app.dill',
+            ),
+          )..createSync(recursive: true);
         });
 
-        test('deletes .dart_tool directory before building', () async {
+        test('deletes stale app.dill before building', () async {
+          expect(staleAppDill.existsSync(), isTrue);
+          await runWithOverrides(builder.buildMacos);
+          // The stale kernel must not survive to be picked up by the
+          // modified-after-build-start search in _findAppDill.
+          expect(staleAppDill.existsSync(), isFalse);
+        });
+
+        test('preserves the rest of .dart_tool', () async {
           expect(foo.existsSync(), isTrue);
           await runWithOverrides(builder.buildMacos);
-          expect(foo.existsSync(), isFalse);
+          expect(foo.existsSync(), isTrue);
         });
       });
 
@@ -1597,15 +1615,33 @@ Reason: Exited with code 70.'''),
 
       group('when .dart_tool directory exists', () {
         late File foo;
+        late File staleAppDill;
         setUp(() {
           foo = File(p.join(projectRoot.path, '.dart_tool', 'foo.txt'))
             ..createSync(recursive: true);
+          staleAppDill = File(
+            p.join(
+              projectRoot.path,
+              '.dart_tool',
+              'flutter_build',
+              'deadbeef',
+              'app.dill',
+            ),
+          )..createSync(recursive: true);
         });
 
-        test('deletes .dart_tool directory before building', () async {
+        test('deletes stale app.dill before building', () async {
+          expect(staleAppDill.existsSync(), isTrue);
+          await runWithOverrides(builder.buildIpa);
+          // The stale kernel must not survive to be picked up by the
+          // modified-after-build-start search in _findAppDill.
+          expect(staleAppDill.existsSync(), isFalse);
+        });
+
+        test('preserves the rest of .dart_tool', () async {
           expect(foo.existsSync(), isTrue);
           await runWithOverrides(builder.buildIpa);
-          expect(foo.existsSync(), isFalse);
+          expect(foo.existsSync(), isTrue);
         });
       });
 
@@ -1890,15 +1926,33 @@ Reason: Exited with code 70.'''),
 
       group('when .dart_tool directory exists', () {
         late File foo;
+        late File staleAppDill;
         setUp(() {
           foo = File(p.join(projectRoot.path, '.dart_tool', 'foo.txt'))
             ..createSync(recursive: true);
+          staleAppDill = File(
+            p.join(
+              projectRoot.path,
+              '.dart_tool',
+              'flutter_build',
+              'deadbeef',
+              'app.dill',
+            ),
+          )..createSync(recursive: true);
         });
 
-        test('deletes .dart_tool directory before building', () async {
+        test('deletes stale app.dill before building', () async {
+          expect(staleAppDill.existsSync(), isTrue);
+          await runWithOverrides(builder.buildIosFramework);
+          // The stale kernel must not survive to be picked up by the
+          // modified-after-build-start search in _findAppDill.
+          expect(staleAppDill.existsSync(), isFalse);
+        });
+
+        test('preserves the rest of .dart_tool', () async {
           expect(foo.existsSync(), isTrue);
           await runWithOverrides(builder.buildIosFramework);
-          expect(foo.existsSync(), isFalse);
+          expect(foo.existsSync(), isTrue);
         });
       });
 
