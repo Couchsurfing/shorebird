@@ -106,6 +106,7 @@ See more info about the issue ${link(uri: Uri.parse('https://github.com/shorebir
     final aabFile = await artifactBuilder.buildAppBundle(
       flavor: flavor,
       target: target,
+      targetPlatforms: argResults.androidArchitectures,
       args: buildArgs,
       base64PublicKey: argResults.encodedPublicKey,
     );

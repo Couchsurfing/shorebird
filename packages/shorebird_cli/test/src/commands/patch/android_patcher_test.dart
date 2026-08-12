@@ -387,12 +387,77 @@ Looked in:
             () => artifactBuilder.buildAppBundle(
               flavor: any(named: 'flavor'),
               target: any(named: 'target'),
+              targetPlatforms: any(named: 'targetPlatforms'),
               args: any(
                 named: 'args',
                 that: containsAll(['--build-name=1.2.3', '--build-number=4']),
               ),
             ),
           ).called(1);
+        });
+      });
+
+      group('when target-platform is not specified', () {
+        setUp(setUpProjectRootArtifacts);
+
+        test('builds every available architecture', () async {
+          await runWithOverrides(patcher.buildPatchArtifact);
+          verify(
+            () => artifactBuilder.buildAppBundle(
+              flavor: any(named: 'flavor'),
+              target: any(named: 'target'),
+              targetPlatforms: Arch.values.toSet(),
+              args: any(named: 'args'),
+              base64PublicKey: any(named: 'base64PublicKey'),
+            ),
+          ).called(1);
+        });
+      });
+
+      group('when target-platform restricts architectures', () {
+        setUp(() {
+          setUpProjectRootArtifacts();
+          when(
+            () => argResults[targetPlatformOptionName],
+          ).thenReturn(['android-arm64']);
+        });
+
+        test('builds only the requested architecture', () async {
+          await runWithOverrides(patcher.buildPatchArtifact);
+          verify(
+            () => artifactBuilder.buildAppBundle(
+              flavor: any(named: 'flavor'),
+              target: any(named: 'target'),
+              targetPlatforms: {Arch.arm64},
+              args: any(named: 'args'),
+              base64PublicKey: any(named: 'base64PublicKey'),
+            ),
+          ).called(1);
+        });
+      });
+
+      group('when target-platform is unrecognized', () {
+        setUp(() {
+          setUpProjectRootArtifacts();
+          when(
+            () => argResults[targetPlatformOptionName],
+          ).thenReturn(['android-mips']);
+        });
+
+        test('throws with the available platforms', () async {
+          await expectLater(
+            () => runWithOverrides(patcher.buildPatchArtifact),
+            throwsA(
+              isA<Exception>().having(
+                (e) => e.toString(),
+                'message',
+                allOf(
+                  contains('Unknown target platform: android-mips'),
+                  contains('android-arm64'),
+                ),
+              ),
+            ),
+          );
         });
       });
 
@@ -408,7 +473,10 @@ Looked in:
             final result = await runWithOverrides(patcher.buildPatchArtifact);
             expect(result, equals(aabFile));
             verify(
-              () => artifactBuilder.buildAppBundle(args: ['--verbose']),
+              () => artifactBuilder.buildAppBundle(
+                targetPlatforms: any(named: 'targetPlatforms'),
+                args: ['--verbose'],
+              ),
             ).called(1);
           });
         });
@@ -441,6 +509,7 @@ Looked in:
                 args: any(named: 'args'),
                 flavor: any(named: 'flavor'),
                 target: any(named: 'target'),
+                targetPlatforms: any(named: 'targetPlatforms'),
                 base64PublicKey: 'public_key_encoded',
               ),
             ).called(1);
