@@ -115,6 +115,13 @@ class Cache {
     return Directory(p.join(shorebirdCacheDirectory.path, 'artifacts'));
   }
 
+  /// Where release artifacts downloaded from the code push server are kept
+  /// between runs. Entries are keyed by artifact id and content hash, so they
+  /// are safe to retain indefinitely.
+  static Directory get shorebirdReleaseArtifactsDirectory {
+    return Directory(p.join(shorebirdCacheDirectory.path, 'release_artifacts'));
+  }
+
   final List<CachedArtifact> _artifacts = [];
 
   /// The storage base url.

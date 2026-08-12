@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive_io.dart';
@@ -14,6 +15,7 @@ import 'package:shorebird_cli/src/http_client/http_client.dart';
 import 'package:shorebird_cli/src/logging/logging.dart';
 import 'package:shorebird_cli/src/shorebird_env.dart';
 import 'package:shorebird_cli/src/shorebird_process.dart';
+import 'package:shorebird_code_push_protocol/shorebird_code_push_protocol.dart';
 import 'package:test/test.dart';
 
 import 'fakes.dart';
@@ -278,6 +280,85 @@ void main() {
             expect(file.lengthSync(), equals(3));
           });
         });
+      });
+    });
+
+    group('downloadReleaseArtifact', () {
+      late Directory shorebirdRoot;
+      late Progress progress;
+
+      const contents = 'release-artifact-bytes';
+
+      ReleaseArtifact artifact({int size = contents.length}) => ReleaseArtifact(
+        id: 42,
+        releaseId: 7,
+        arch: 'aab',
+        platform: ReleasePlatform.android,
+        hash: 'deadbeef',
+        size: size,
+        url: 'https://example.com/artifact',
+        canSideload: true,
+      );
+
+      Future<File> download(ReleaseArtifact releaseArtifact) =>
+          runWithOverrides(
+            () => artifactManager.downloadReleaseArtifact(
+              releaseArtifact,
+              message: 'Downloading',
+            ),
+          );
+
+      setUp(() {
+        shorebirdRoot = Directory.systemTemp.createTempSync();
+        progress = MockProgress();
+        when(() => logger.progress(any())).thenReturn(progress);
+        when(() => shorebirdEnv.shorebirdRoot).thenReturn(shorebirdRoot);
+        when(() => httpClient.send(any())).thenAnswer(
+          (_) async => http.StreamedResponse(
+            Stream.value(utf8.encode(contents)),
+            HttpStatus.ok,
+            contentLength: contents.length,
+          ),
+        );
+      });
+
+      test('downloads the artifact and keys it by id and hash', () async {
+        final file = await download(artifact());
+
+        expect(file.readAsStringSync(), equals(contents));
+        expect(p.basename(file.path), equals('42-deadbeef'));
+        verify(() => httpClient.send(any())).called(1);
+      });
+
+      test('reuses the cached file instead of downloading again', () async {
+        final first = await download(artifact());
+        final second = await download(artifact());
+
+        expect(second.path, equals(first.path));
+        verify(() => httpClient.send(any())).called(1);
+      });
+
+      test('re-downloads when the cached file is the wrong size', () async {
+        final first = await download(artifact());
+        first.writeAsStringSync('truncated');
+
+        final second = await download(artifact());
+
+        expect(second.readAsStringSync(), equals(contents));
+        verify(() => httpClient.send(any())).called(2);
+      });
+
+      test('does not cache a download of unexpected size', () async {
+        // A size the server did not actually deliver: the file is still
+        // returned so behavior matches an uncached download, but it must not
+        // be promoted into the cache under a hash that does not describe it.
+        final file = await download(artifact(size: contents.length + 1));
+
+        expect(file.readAsStringSync(), equals(contents));
+        expect(p.basename(file.path), isNot(equals('42-deadbeef')));
+
+        await download(artifact(size: contents.length + 1));
+        verify(() => httpClient.send(any())).called(2);
       });
     });
 
