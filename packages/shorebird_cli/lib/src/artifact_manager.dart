@@ -9,10 +9,12 @@ import 'package:http/http.dart' as http;
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:scoped_deps/scoped_deps.dart';
+import 'package:shorebird_cli/src/cache.dart';
 import 'package:shorebird_cli/src/executables/executables.dart';
 import 'package:shorebird_cli/src/http_client/http_client.dart';
 import 'package:shorebird_cli/src/logging/logging.dart';
 import 'package:shorebird_cli/src/shorebird_env.dart';
+import 'package:shorebird_code_push_protocol/shorebird_code_push_protocol.dart';
 import 'package:stream_transform/stream_transform.dart';
 
 /// A reference to a [ArtifactManager] instance.
@@ -173,6 +175,53 @@ class ArtifactManager {
     }
 
     return artifactFile;
+  }
+
+  /// Downloads [artifact], reusing a previously downloaded copy when one is
+  /// already cached.
+  ///
+  /// Release artifacts are immutable and frequently large — the AAB and
+  /// xcarchive are often well over 100MB — so re-fetching them on every patch
+  /// is pure overhead, especially when retrying a patch against the same
+  /// release. Entries are keyed by artifact id and content hash and are
+  /// written under a temporary name first, so an interrupted download can
+  /// never be mistaken for a complete one.
+  ///
+  /// See https://github.com/shorebirdtech/shorebird/issues/3874.
+  Future<File> downloadReleaseArtifact(
+    ReleaseArtifact artifact, {
+    required String message,
+  }) async {
+    final cacheDirectory = Cache.shorebirdReleaseArtifactsDirectory;
+    final cachedFile = File(
+      p.join(cacheDirectory.path, '${artifact.id}-${artifact.hash}'),
+    );
+
+    if (cachedFile.existsSync() && cachedFile.lengthSync() == artifact.size) {
+      logger.detail('Using cached release artifact at ${cachedFile.path}');
+      return cachedFile;
+    }
+
+    cacheDirectory.createSync(recursive: true);
+    final downloadedFile = await downloadWithProgressUpdates(
+      Uri.parse(artifact.url),
+      message: message,
+      outputPath: '${cachedFile.path}.download',
+    );
+
+    // Only promote a download into the cache when it is the size the server
+    // told us to expect. Anything else is returned as-is so behavior matches
+    // an uncached download rather than failing the patch.
+    final downloadedSize = downloadedFile.lengthSync();
+    if (downloadedSize != artifact.size) {
+      logger.detail(
+        'Downloaded release artifact is $downloadedSize bytes but '
+        '${artifact.size} were expected; not caching it.',
+      );
+      return downloadedFile;
+    }
+
+    return downloadedFile.renameSync(cachedFile.path);
   }
 
   /// Extracts the [zipFile] to the [outputDirectory] directory in a separate

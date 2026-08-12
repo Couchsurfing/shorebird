@@ -553,7 +553,7 @@ Looked in:
           },
         );
         when(
-          () => artifactManager.downloadWithProgressUpdates(
+          () => artifactManager.downloadReleaseArtifact(
             any(),
             message: any(named: 'message'),
           ),
@@ -563,7 +563,7 @@ Looked in:
       group('when release artifact fails to download', () {
         setUp(() {
           when(
-            () => artifactManager.downloadWithProgressUpdates(
+            () => artifactManager.downloadReleaseArtifact(
               any(),
               message: any(named: 'message'),
             ),
@@ -879,7 +879,7 @@ Looked in:
         group('when artifacts download takes longer than provided timeout', () {
           setUp(() {
             when(
-              () => artifactManager.downloadWithProgressUpdates(
+              () => artifactManager.downloadReleaseArtifact(
                 any(),
                 message: any(named: 'message'),
               ),
