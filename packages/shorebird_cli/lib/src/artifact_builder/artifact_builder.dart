@@ -407,12 +407,7 @@ Reason: Exited with code $exitCode.''',
     int? ddMaxBytes,
   }) async {
     final projectRoot = shorebirdEnv.getShorebirdProjectRoot()!;
-    // Delete the .dart_tool directory to ensure that the app is rebuilt. This
-    // is necessary because we always look for a recently modified app.dill.
-    final dartToolDir = Directory(p.join(projectRoot.path, '.dart_tool'));
-    if (dartToolDir.existsSync()) {
-      dartToolDir.deleteSync(recursive: true);
-    }
+    _deleteStaleAppDills(projectRoot);
     String? appDillPath;
     await _runShorebirdBuildCommand(() async {
       const executable = 'flutter';
@@ -477,12 +472,7 @@ Reason: Exited with code $exitCode.''',
     int? ddMaxBytes,
   }) async {
     final projectRoot = shorebirdEnv.getShorebirdProjectRoot()!;
-    // Delete the .dart_tool directory to ensure that the app is rebuilt. This
-    // is necessary because we always look for a recently modified app.dill.
-    final dartToolDir = Directory(p.join(projectRoot.path, '.dart_tool'));
-    if (dartToolDir.existsSync()) {
-      dartToolDir.deleteSync(recursive: true);
-    }
+    _deleteStaleAppDills(projectRoot);
 
     String? appDillPath;
     await _runShorebirdBuildCommand(() async {
@@ -545,12 +535,7 @@ Reason: Exited with code $exitCode.''',
     int? ddMaxBytes,
   }) async {
     final projectRoot = shorebirdEnv.getShorebirdProjectRoot()!;
-    // Delete the .dart_tool directory to ensure that the app is rebuilt. This
-    // is necessary because we always look for a recently modified app.dill.
-    final dartToolDir = Directory(p.join(projectRoot.path, '.dart_tool'));
-    if (dartToolDir.existsSync()) {
-      dartToolDir.deleteSync(recursive: true);
-    }
+    _deleteStaleAppDills(projectRoot);
     String? appDillPath;
     await _runShorebirdBuildCommand(() async {
       const executable = 'flutter';
@@ -870,6 +855,28 @@ Reason: Exited with code $exitCode.''',
     });
 
     return artifactManager.getWindowsReleaseDirectory();
+  }
+
+  /// Deletes any `app.dill` left over from a previous build.
+  ///
+  /// The Apple build paths locate the kernel with [_findAppDill], which only
+  /// considers files modified after the build started. A build that Flutter
+  /// considers up to date does not rewrite the kernel, so without this there
+  /// would be nothing for that search to find.
+  ///
+  /// Removing just the kernel forces the `kernel_snapshot` target to rerun
+  /// while preserving the rest of `.dart_tool` — asset transforms, plugin
+  /// registrants, `package_config.json` and the build file cache. Deleting the
+  /// whole directory, as this previously did, discarded all of it and made
+  /// every Apple release and patch pay a full cold build.
+  void _deleteStaleAppDills(Directory projectRoot) {
+    final dartToolDirectory = Directory(p.join(projectRoot.path, '.dart_tool'));
+    if (!dartToolDirectory.existsSync()) return;
+    for (final entity in dartToolDirectory.listSync(recursive: true)) {
+      if (entity is File && p.basename(entity.path) == 'app.dill') {
+        entity.deleteSync();
+      }
+    }
   }
 
   /// Finds the app.dill file generated during the build process. Looks in the
