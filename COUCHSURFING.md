@@ -24,10 +24,13 @@ onto upstream `main` and opened as a PR without dragging the others along.
 | `perf(patch): cache downloaded release artifacts between runs` | [#3874](https://github.com/shorebirdtech/shorebird/issues/3874) | Release artifacts are immutable and often >100MB but were re-downloaded on every patch. |
 | `perf(build): stop deleting all of .dart_tool on Apple builds` | — | Every Apple release and patch deleted `.dart_tool` wholesale to guarantee a fresh `app.dill`. Deleting just the kernel achieves the same thing. |
 | `feat(release): add --from-artifact to release a pre-built artifact` | [#2630](https://github.com/shorebirdtech/shorebird/issues/2630) | Lets a release be created from an already-built `.xcarchive` / `.aab` instead of rebuilding. |
+| `perf(ci): skip bundled Flutter artifact download when Dart is on PATH` | — | Bootstrap no longer runs `flutter --version` (engine + Dart SDK) for the bundled/latest pin in CI. Builds that pass `--flutter-version` only download that pin. |
 
-All four keep upstream behavior as the default: nothing changes unless a new
-flag is passed, except the `.dart_tool` change, which preserves the existing
-freshness guarantee by narrower means.
+Local and non-CI behavior is unchanged: the bundled Flutter pin is still
+downloaded on first run. In CI, artifacts for that pin are skipped when Dart
+is already on PATH; `--flutter-version` still downloads the pin the build
+uses. The `.dart_tool` change keeps the existing freshness guarantee by
+narrower means.
 
 ## Syncing from upstream
 
@@ -84,4 +87,4 @@ dart test -r failures-only -j 8
 ```
 
 Baseline at the time of forking was 2063 passing, 1 skipped; our changes add
-18 tests.
+19 tests.

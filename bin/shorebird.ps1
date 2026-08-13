@@ -14,7 +14,18 @@ $stampPath = [IO.Path]::Combine($shorebirdCacheDir, "shorebird.stamp")
 $flutterPath = [IO.Path]::Combine($shorebirdCacheDir, "flutter", $flutterVersion)
 $flutter = [IO.Path]::Combine($shorebirdCacheDir, "flutter", $flutterVersion, "bin", "flutter.bat")
 $shorebirdScript = [IO.Path]::Combine($shorebirdCliDir, "bin", "shorebird.dart")
-$dart = [IO.Path]::Combine($flutterPath, "bin", "cache", "dart-sdk", "bin", "dart.exe")
+$vendedDart = [IO.Path]::Combine($flutterPath, "bin", "cache", "dart-sdk", "bin", "dart.exe")
+
+function Test-IsCi {
+    return ($env:CI -eq "true") -or ($env:BOT -eq "true") -or ($env:CONTINUOUS_INTEGRATION -eq "true") -or ($env:CHROME_HEADLESS -eq "1")
+}
+
+function Get-DartPath {
+    if ((Test-IsCi) -and (Get-Command dart -ErrorAction SilentlyContinue)) {
+        return (Get-Command dart).Source
+    }
+    return $vendedDart
+}
 
 # Executes $command and redirects as much output to $null as possible.
 #
@@ -122,6 +133,16 @@ function Update-Flutter {
         git -C "$flutterPath" -c advice.detachedHead=false checkout "$flutterVersion"
     }
 
+    # `flutter --version` downloads the Dart SDK and engine artifacts for the
+    # bundled (latest) Flutter pin. CI builds pass --flutter-version and
+    # installRevision downloads that pin instead, so pulling latest here is
+    # minutes of unused work. Skip when a Dart SDK is already on PATH so the
+    # CLI can still be compiled.
+    if ((Test-IsCi) -and (Get-Command dart -ErrorAction SilentlyContinue)) {
+        Write-Output "Skipping bundled Flutter artifact download in CI"
+        return
+    }
+
     # Set FLUTTER_STORAGE_BASE_URL=https://download.shorebird.dev and execute
     # a `flutter` command to trigger a download of Dart, etc.
     $env:FLUTTER_STORAGE_BASE_URL = 'https://download.shorebird.dev';
@@ -137,6 +158,8 @@ function Update-Shorebird {
     Write-Output "Rebuilding shorebird..."
 
     Update-Flutter
+
+    $dart = Get-DartPath
 
     Push-Location $shorebirdCliDir
     & $dart pub get
@@ -169,4 +192,5 @@ if (Test-ShorebirdNeedsUpdate) {
     Update-Shorebird
 }
 
+$dart = Get-DartPath
 & $dart --disable-dart-dev --packages="$shorebirdRootDir\.dart_tool\package_config.json" "$snapshotPath" $args
