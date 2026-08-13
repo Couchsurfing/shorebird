@@ -8,6 +8,24 @@ set -e
 # Needed because if it is set, cd may print the path it changed to.
 unset CDPATH
 
+# True when running on a CI system. Mirrors the checks used later in this
+# script for PUB_ENVIRONMENT.
+function _is_ci {
+  [[ "$CI" == "true" || "$BOT" == "true" || "$CONTINUOUS_INTEGRATION" == "true" || "$CHROME_HEADLESS" == "1" ]]
+}
+
+# Resolve the Dart SDK used to compile and run the Shorebird CLI snapshot.
+# In CI a system Dart is already on PATH (setup-dart / setup-flutter), so we
+# prefer that over downloading the bundled Flutter pin's Dart SDK.
+function resolve_dart_path {
+  local vended="$FLUTTER_PATH/bin/cache/dart-sdk/bin/dart"
+  if _is_ci && hash dart 2>/dev/null; then
+    export DART_PATH="$(command -v dart)"
+  else
+    export DART_PATH="$vended"
+  fi
+}
+
 # Either clones or pulls the Shorebird Flutter repository, depending on whether FLUTTER_PATH exists.
 function update_flutter {
   if [[ -d "$FLUTTER_PATH" ]]; then
@@ -19,6 +37,17 @@ function update_flutter {
   git -C "$FLUTTER_PATH" -c advice.detachedHead=false checkout "$FLUTTER_VERSION"
   SHOREBIRD_ENGINE_VERSION=`cat "$FLUTTER_PATH/bin/internal/engine.version"`
   echo "Shorebird Engine • revision $SHOREBIRD_ENGINE_VERSION"
+
+  # `flutter --version` downloads the Dart SDK and engine artifacts for the
+  # bundled (latest) Flutter pin. CI builds pass --flutter-version and
+  # installRevision downloads that pin instead, so pulling latest here is
+  # minutes of unused work. Skip when a Dart SDK is already on PATH so the
+  # CLI can still be compiled.
+  if _is_ci && hash dart 2>/dev/null; then
+    >&2 echo "Skipping bundled Flutter artifact download in CI"
+    return
+  fi
+
   # Install Shorebird Flutter Artifacts
   FLUTTER_STORAGE_BASE_URL=https://download.shorebird.dev $FLUTTER_PATH/bin/flutter --version
 }
@@ -143,6 +172,7 @@ function upgrade_shorebird () (
 
     >&2 echo Updating Flutter...
     update_flutter
+    resolve_dart_path
 
     >&2 echo Building Shorebird...
 
@@ -193,7 +223,7 @@ function shared::execute() {
   STAMP_PATH="$SHOREBIRD_ROOT/bin/cache/shorebird.stamp"
   SCRIPT_PATH="$SHOREBIRD_CLI_DIR/bin/shorebird.dart"
   FLUTTER_PATH="$SHOREBIRD_ROOT/bin/cache/flutter/$FLUTTER_VERSION"
-  export DART_PATH="$FLUTTER_PATH/bin/cache/dart-sdk/bin/dart"
+  resolve_dart_path
 
   # Test if running as superuser – but don't warn if running within Docker or CI.
   if [[ "$EUID" == "0" && ! -f /.dockerenv && "$CI" != "true" && "$BOT" != "true" && "$CONTINUOUS_INTEGRATION" != "true" ]]; then

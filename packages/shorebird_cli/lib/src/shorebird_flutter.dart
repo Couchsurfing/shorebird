@@ -34,12 +34,30 @@ class ShorebirdFlutter {
   static const String flutterGitUrl =
       'https://github.com/shorebirdtech/flutter.git';
 
+  /// Artifact CDN used when running a newly installed Flutter so the engine
+  /// comes from Shorebird rather than Flutter's servers.
+  static const String flutterStorageBaseUrl = 'https://download.shorebird.dev';
+
   /// Arguments to pass to `flutter precache`.
   List<String> get precacheArgs => ['--android', if (platform.isMacOS) '--ios'];
 
   String _workingDirectory({String? revision}) {
     revision ??= shorebirdEnv.flutterRevision;
     return p.join(shorebirdEnv.flutterDirectory.parent.path, revision);
+  }
+
+  /// A checkout is only usable once its Dart SDK has been downloaded. The
+  /// bootstrap script may clone the bundled Flutter pin without fetching
+  /// artifacts (in CI), so an existing directory is not enough.
+  bool _revisionHasDartSdk(String revision) {
+    return Directory(
+      p.join(_workingDirectory(revision: revision), 'bin', 'cache', 'dart-sdk'),
+    ).existsSync();
+  }
+
+  String _flutterBinaryPath(String directory) {
+    final name = platform.isWindows ? 'flutter.bat' : 'flutter';
+    return p.join(directory, 'bin', name);
   }
 
   /// Install the provided Flutter [revision].
@@ -52,7 +70,7 @@ class ShorebirdFlutter {
   /// to run `shorebird cache clean` to start over.
   Future<void> installRevision({required String revision}) async {
     final targetDirectory = Directory(_workingDirectory(revision: revision));
-    if (targetDirectory.existsSync()) return;
+    if (targetDirectory.existsSync() && _revisionHasDartSdk(revision)) return;
 
     final version = await getVersionForRevision(flutterRevision: revision);
 
@@ -61,12 +79,14 @@ class ShorebirdFlutter {
     );
 
     try {
-      // Clone the Shorebird Flutter repo into the target directory.
-      await git.clone(
-        url: flutterGitUrl,
-        outputDirectory: targetDirectory.path,
-        args: ['--filter=tree:0', '--no-checkout'],
-      );
+      if (!targetDirectory.existsSync()) {
+        // Clone the Shorebird Flutter repo into the target directory.
+        await git.clone(
+          url: flutterGitUrl,
+          outputDirectory: targetDirectory.path,
+          args: ['--filter=tree:0', '--no-checkout'],
+        );
+      }
 
       // Checkout the correct revision.
       await git.checkout(directory: targetDirectory.path, revision: revision);
@@ -85,10 +105,15 @@ class ShorebirdFlutter {
     final precacheArguments = ['precache', ...precacheArgs];
     final ShorebirdProcessResult result;
     try {
+      // Run the target revision's Flutter, not the bundled pin. Bootstrap
+      // may skip downloading artifacts for the bundled version in CI, and
+      // precaching through that binary would pull the wrong engine.
       result = await process.run(
-        executable,
+        _flutterBinaryPath(targetDirectory.path),
         precacheArguments,
         workingDirectory: targetDirectory.path,
+        environment: const {'FLUTTER_STORAGE_BASE_URL': flutterStorageBaseUrl},
+        useVendedFlutter: false,
       );
     } on Exception catch (error) {
       precacheProgress.fail('Failed to precache Flutter $version');

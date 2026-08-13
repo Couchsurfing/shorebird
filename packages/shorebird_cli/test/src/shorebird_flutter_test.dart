@@ -97,6 +97,7 @@ void main() {
       ).thenAnswer((_) async => 'origin/flutter_release/3.10.6');
       when(() => logger.progress(any())).thenReturn(progress);
       when(() => platform.isMacOS).thenReturn(false);
+      when(() => platform.isWindows).thenReturn(false);
       when(() => shorebirdEnv.flutterDirectory).thenReturn(flutterDirectory);
       when(() => shorebirdEnv.flutterRevision).thenReturn(flutterRevision);
       when(
@@ -105,9 +106,11 @@ void main() {
       when(() => versionProcessResult.exitCode).thenReturn(0);
       when(
         () => process.run(
-          'flutter',
+          any(),
           any(that: contains('precache')),
           workingDirectory: any(named: 'workingDirectory'),
+          environment: any(named: 'environment'),
+          useVendedFlutter: any(named: 'useVendedFlutter'),
         ),
       ).thenAnswer((_) async => precacheProcessResult);
       when(
@@ -895,9 +898,17 @@ origin/flutter_release/3.10.6''';
     group('installRevision', () {
       const revision = 'test-revision';
 
+      String flutterBinaryFor(String revision) {
+        return p.join(flutterDirectory.parent.path, revision, 'bin', 'flutter');
+      }
+
+      String workingDirectoryFor(String revision) {
+        return p.join(flutterDirectory.parent.path, revision);
+      }
+
       test('does nothing if the revision is already installed', () async {
         Directory(
-          p.join(flutterDirectory.parent.path, revision),
+          p.join(workingDirectoryFor(revision), 'bin', 'cache', 'dart-sdk'),
         ).createSync(recursive: true);
 
         await runWithOverrides(
@@ -912,9 +923,55 @@ origin/flutter_release/3.10.6''';
           ),
         );
         verifyNever(
-          () => process.run('flutter', any(that: contains('precache'))),
+          () => process.run(
+            any(),
+            any(that: contains('precache')),
+            workingDirectory: any(named: 'workingDirectory'),
+            environment: any(named: 'environment'),
+            useVendedFlutter: any(named: 'useVendedFlutter'),
+          ),
         );
       });
+
+      test(
+        'precaches when the revision is cloned but has no Dart SDK',
+        () async {
+          Directory(workingDirectoryFor(revision)).createSync(recursive: true);
+
+          await runWithOverrides(
+            () => shorebirdFlutter.installRevision(revision: revision),
+          );
+
+          verifyNever(
+            () => git.clone(
+              url: any(named: 'url'),
+              outputDirectory: any(named: 'outputDirectory'),
+              args: any(named: 'args'),
+            ),
+          );
+          verify(
+            () => git.checkout(
+              directory: workingDirectoryFor(revision),
+              revision: revision,
+            ),
+          ).called(1);
+          verify(
+            () => process.run(
+              flutterBinaryFor(revision),
+              [
+                'precache',
+                ...runWithOverrides(() => shorebirdFlutter.precacheArgs),
+              ],
+              workingDirectory: workingDirectoryFor(revision),
+              environment: {
+                'FLUTTER_STORAGE_BASE_URL':
+                    ShorebirdFlutter.flutterStorageBaseUrl,
+              },
+              useVendedFlutter: false,
+            ),
+          ).called(1);
+        },
+      );
 
       test('throws exception if unable to clone', () async {
         final exception = Exception('oops');
@@ -941,7 +998,13 @@ origin/flutter_release/3.10.6''';
           ),
         ).called(1);
         verifyNever(
-          () => process.run('flutter', any(that: contains('precache'))),
+          () => process.run(
+            any(),
+            any(that: contains('precache')),
+            workingDirectory: any(named: 'workingDirectory'),
+            environment: any(named: 'environment'),
+            useVendedFlutter: any(named: 'useVendedFlutter'),
+          ),
         );
       });
 
@@ -985,9 +1048,11 @@ origin/flutter_release/3.10.6''';
         setUp(() {
           when(
             () => process.run(
-              'flutter',
+              any(),
               any(that: contains('precache')),
               workingDirectory: any(named: 'workingDirectory'),
+              environment: any(named: 'environment'),
+              useVendedFlutter: any(named: 'useVendedFlutter'),
             ),
           ).thenThrow(Exception('oh no!'));
         });
@@ -1052,12 +1117,17 @@ origin/flutter_release/3.10.6''';
           );
           verify(
             () => process.run(
-              'flutter',
+              flutterBinaryFor(revision),
               [
                 'precache',
                 ...runWithOverrides(() => shorebirdFlutter.precacheArgs),
               ],
-              workingDirectory: p.join(flutterDirectory.parent.path, revision),
+              workingDirectory: workingDirectoryFor(revision),
+              environment: {
+                'FLUTTER_STORAGE_BASE_URL':
+                    ShorebirdFlutter.flutterStorageBaseUrl,
+              },
+              useVendedFlutter: false,
             ),
           ).called(1);
           verify(
